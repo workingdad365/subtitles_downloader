@@ -83,7 +83,7 @@
     $("platformBadge").textContent = Platforms.nameOf(state.platform);
     if (!info) {
       $("videoMeta").textContent = "";
-      $("videoTitle").textContent = t("noVideo");
+      $("videoTitle").textContent = t(state.native ? "noVideo" : "errContentScript");
       return;
     }
     const meta = [];
@@ -140,11 +140,9 @@
       section.hidden = true;
       return;
     }
-    section.hidden = false;
-    if (!state.native) {
-      empty.textContent = t("errContentScript");
-      return;
-    }
+    // 페이지 연결이 끊긴 경우 영상 카드에서 안내함
+    section.hidden = !state.native;
+    if (!state.native) return;
     const tracks = Array.isArray(state.native.tracks) ? state.native.tracks : [];
     if (!tracks.length) {
       empty.textContent = t("noTracks");

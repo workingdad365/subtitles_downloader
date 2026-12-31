@@ -41,7 +41,7 @@
   "srcTranslated": { "message": "Translated" },
   "errPrefix": { "message": "Error:" },
   "errUnknown": { "message": "Unknown error" },
-  "errContentScript": { "message": "The page must be reloaded after installing the extension." },
+  "errContentScript": { "message": "Lost connection to the page. Reload that tab (F5) and try again." },
   "errNetflixUrl": { "message": "Could not obtain the subtitle URL from Netflix. Make sure the video is playing and try again." },
   "errEmpty": { "message": "The subtitle track is empty." },
   "errSegments": { "message": "Subtitle segments could not be downloaded." },

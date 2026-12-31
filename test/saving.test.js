@@ -79,7 +79,7 @@ function directoryHandle(name = "선택한 폴더") {
 }
 
 function popup({ universal = false, cancel = false, writeError = false, writeGate, storage = {},
-  selected = directoryHandle(), loadGate, saveError = false, openPicker = async () => [] } = {}) {
+  selected = directoryHandle(), loadGate, saveError = false, openPicker = async () => [], connection = { lost: false } } = {}) {
   const elements = new Map();
   const created = [];
   function element() {
@@ -140,6 +140,7 @@ function popup({ universal = false, cancel = false, writeError = false, writeGat
         async get(id) { assert.equal(id, 7); return { id, url: universal ? "https://example.com/video" : "https://www.youtube.com/watch?v=test" }; },
         async sendMessage(id, message) {
           assert.equal(id, 7);
+          if (connection.lost) throw new Error("Could not establish connection");
           if (message.type === "REFRESH") { refreshes.push(message); return { ok: true }; }
           if (message.type === "GET_STATE") return { tracks: [track], videoInfo: { title: refreshes.length ? "제목" : "이전 영상" } };
           requests.push(message);
@@ -452,4 +453,16 @@ test("Netflix 영상이 바뀌면 이전 영상의 트랙과 자막 URL을 사�
   const response = await send({ type: "PREPARE_SUBTITLE", track, format: "srt" });
   assert.equal(response.filename, "B.srt");
   assert.deepEqual(fetched, ["https://b.nflxvideo.net/?o=2"]);
+});
+
+test("페이지 연결이 끊기면 영상 미감지 대신 탭 새로고침을 안내하고 복구 시 목록을 표시", async () => {
+  const connection = { lost: true };
+  const fixture = popup({ connection });
+  await tick();
+  assert.equal(fixture.elements.get("videoTitle").textContent, "errContentScript");
+  assert.equal(fixture.elements.get("tracksSection").hidden, true);
+  connection.lost = false;
+  await fixture.elements.get("refresh").click();
+  assert.equal(fixture.elements.get("videoTitle").textContent, "제목");
+  assert.equal(fixture.elements.get("tracksSection").hidden, false);
 });
