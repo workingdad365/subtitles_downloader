@@ -16,6 +16,19 @@
   // 최근 활성화한 트랙 (백그라운드가 관찰한 자막 요청 URL을 트랙에 연결할 때 사용)
   const activation = { trackKey: null, at: 0 };
 
+  // SPA 이동 후에도 현재 영상을 가리키도록 주소의 ID를 우선함
+  function resolveVideoId() {
+    const m = location.pathname.match(/\/watch\/(\d+)/);
+    if (m) return m[1];
+    if (currentVideoId) return currentVideoId;
+    try {
+      const player = getPlayer();
+      return player ? String(player.getMovieId()) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function trackKeyOf(t) {
     const lang = String(t.bcp47 || t.language || "").toLowerCase();
     const raw = String(t.rawTrackType || "").toLowerCase();
@@ -253,21 +266,10 @@
 
   SD.onRequest(async (type, payload, requestId) => {
     if (type === "REQUEST_TRACKS") {
-      let id = currentVideoId;
-      if (!id) {
-        const player = getPlayer();
-        try {
-          id = player ? String(player.getMovieId()) : null;
-        } catch {
-          id = null;
-        }
-      }
-      if (!id) {
-        const m = location.pathname.match(/\/watch\/(\d+)/);
-        id = m ? m[1] : null;
-      }
+      const id = resolveVideoId();
       if (id) {
-        currentVideoId = id;
+        // 새 영상이면 플레이어가 준비될 때까지 재시도함
+        if (id !== currentVideoId) onVideoDetected(id);
         publishVideoInfo(id);
         publishTracks(id);
       }
@@ -279,7 +281,7 @@
       return;
     }
     if (type === "NETFLIX_ACTIVE_TRACK") {
-      SD.reply(requestId, "NETFLIX_ACTIVE_TRACK", { trackKey: activeTrackKey() });
+      SD.reply(requestId, "NETFLIX_ACTIVE_TRACK", { videoId: resolveVideoId(), trackKey: activeTrackKey() });
     }
   });
 

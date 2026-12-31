@@ -9,8 +9,9 @@
 
   const state = { videoId: null, videoInfo: null, tracksByVideo: {}, latestTracks: [], fallbackTracks: [], translationLanguages: [] };
   const pending = new Map();
-  // Netflix: 백그라운드가 관찰한 자막 파일 요청 URL (trackKey -> url)
+  // Netflix: 백그라운드가 관찰한 자막 파일 요청 URL (videoId|trackKey -> url)
   const netflixObserved = new Map();
+  const observedKey = (videoId, trackKey) => `${videoId}|${trackKey}`;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const t = (key, subs) => chrome.i18n.getMessage(key, subs) || key;
@@ -71,7 +72,8 @@
   function currentTracks() {
     let tracks = [];
     if (state.videoId && state.tracksByVideo[state.videoId]) tracks = state.tracksByVideo[state.videoId];
-    else tracks = state.latestTracks;
+    // Netflix 트랙은 항상 영상 ID와 함께 전달되므로 다른 영상의 트랙으로 대체하지 않음
+    else if (platform !== "netflix") tracks = state.latestTracks;
     return tracks.length ? tracks : state.fallbackTracks;
   }
 
@@ -192,13 +194,15 @@
       case "netflix": {
         let url = track.url;
         let format = track.format;
-        if (!url && netflixObserved.has(track.trackKey)) {
-          url = netflixObserved.get(track.trackKey);
+        const videoId = state.videoId;
+        const key = observedKey(videoId, track.trackKey);
+        if (!url && netflixObserved.has(key)) {
+          url = netflixObserved.get(key);
           format = null;
         }
         if (!url) {
           // 1차: 인젝터가 트랙을 활성화하고 manifest 캐시에서 URL 확보
-          const r = await requestPage("NETFLIX_RESOLVE_URL", { videoId: state.videoId, trackKey: track.trackKey }, 40000);
+          const r = await requestPage("NETFLIX_RESOLVE_URL", { videoId, trackKey: track.trackKey }, 40000);
           if (r && r.url) {
             url = r.url;
             format = r.format;
@@ -208,7 +212,7 @@
           // 2차: 활성화 직후 플레이어가 실제로 요청한 자막 파일 URL을 백그라운드가 관찰할 때까지 대기
           for (let i = 0; i < 40 && !url; i++) {
             await sleep(250);
-            if (netflixObserved.has(track.trackKey)) url = netflixObserved.get(track.trackKey);
+            if (netflixObserved.has(key)) url = netflixObserved.get(key);
           }
           format = null;
         }
@@ -265,7 +269,7 @@
       if (platform === "netflix" && msg.url) {
         requestPage("NETFLIX_ACTIVE_TRACK", {}, 2000).then((r) => {
           if (r && r.trackKey) {
-            netflixObserved.set(r.trackKey, msg.url);
+            netflixObserved.set(observedKey(r.videoId, r.trackKey), msg.url);
             log("netflix subtitle request observed for", r.trackKey);
           }
         });

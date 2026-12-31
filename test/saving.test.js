@@ -378,3 +378,78 @@ test("저장 상태 영역은 자막 트랙 위에 배치", () => {
   const html = source("src/popup/popup.html");
   assert.ok(html.indexOf('id="status"') < html.indexOf('id="tracksSection"'));
 });
+
+test("Netflix 재요청은 기억한 영상보다 현재 주소의 영상을 우선", async () => {
+  let request;
+  const posts = [];
+  const location = { pathname: "/watch/100" };
+  const player = { getTimedTextTrackList: () => [{ bcp47: "ko", displayName: "한국어" }], getTimedTextTrack: () => ({ bcp47: "ko" }) };
+  const api = {
+    videoPlayer: { getAllPlayerSessionIds: () => ["watch-1"], getVideoPlayerBySessionId: () => player },
+    getVideoMetadataByVideoId: (id) => ({ getCurrentVideo: () => ({ getTitle: () => `영화 ${id}` }) })
+  };
+  const context = vm.createContext({
+    location, setTimeout() {}, clearTimeout() {},
+    window: {
+      netflix: { appContext: { state: { playerApp: { getAPI: () => api } } } },
+      __subtitlesDownloader__: {
+        hookJsonParse() {}, hookFetch() {}, hookXhr() {}, log() {}, sleep: async () => {},
+        post: (type, payload) => posts.push({ type, payload }),
+        reply: (id, type, payload) => posts.push({ type, payload }),
+        onRequest(fn) { request = fn; }
+      }
+    }
+  });
+  vm.runInContext(source("src/injectors/netflix.js"), context);
+  for (const id of ["100", "200"]) {
+    location.pathname = `/watch/${id}`;
+    posts.length = 0;
+    await request("REQUEST_TRACKS", {});
+    await tick();
+    assert.ok(posts.length >= 2);
+    assert.ok(posts.every((p) => p.payload.videoId === id));
+    assert.equal(posts[0].payload.title, `영화 ${id}`);
+    posts.length = 0;
+    await request("NETFLIX_ACTIVE_TRACK", {}, "r");
+    assert.equal(posts[0].payload.videoId, id);
+  }
+});
+
+test("Netflix 영상이 바뀌면 이전 영상의 트랙과 자막 URL을 사용하지 않음", async () => {
+  let listener;
+  let onPage;
+  let activeId = "100";
+  const fetched = [];
+  const window = { addEventListener(type, fn) { onPage = fn; } };
+  const page = (type, payload, requestId) => onPage({ source: window, data: { ns: "subtitles_downloader", dir: "page", type, payload, requestId } });
+  window.postMessage = (message) => {
+    if (message.type === "NETFLIX_ACTIVE_TRACK") page(message.type, { videoId: activeId, trackKey: "ko||" }, message.requestId);
+  };
+  const context = vm.createContext({
+    window, location: { href: "https://www.netflix.com/watch/100" }, document: { title: "Netflix" },
+    Platforms, FilenameUtils: Filename, SubtitleFormats: Formats, URL, setTimeout() {}, clearTimeout() {}, console: { info() {} },
+    chrome: { i18n: { getMessage: (key) => key }, runtime: {
+      onMessage: { addListener(fn) { listener = fn; } },
+      async sendMessage(message) {
+        if (message.type === "PROXY_FETCH") fetched.push(message.url);
+        return { ok: true, text };
+      }
+    } }
+  });
+  vm.runInContext(source("src/content/content-script.js"), context);
+  const send = (message) => new Promise((resolve) => listener(message, {}, resolve));
+  const track = { trackKey: "ko||", language: "ko", url: null };
+  page("VIDEO_INFO", { videoId: "100", title: "A" });
+  page("TRACKS", { videoId: "100", tracks: [track] });
+  await send({ type: "NETFLIX_SUBTITLE_REQUEST", url: "https://a.nflxvideo.net/?o=1" });
+  await tick();
+  activeId = "200";
+  page("VIDEO_INFO", { videoId: "200", title: "B" });
+  assert.equal((await send({ type: "GET_STATE" })).tracks.length, 0);
+  await send({ type: "NETFLIX_SUBTITLE_REQUEST", url: "https://b.nflxvideo.net/?o=2" });
+  await tick();
+  page("TRACKS", { videoId: "200", tracks: [track] });
+  const response = await send({ type: "PREPARE_SUBTITLE", track, format: "srt" });
+  assert.equal(response.filename, "B.srt");
+  assert.deepEqual(fetched, ["https://b.nflxvideo.net/?o=2"]);
+});
