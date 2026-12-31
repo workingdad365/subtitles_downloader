@@ -224,6 +224,21 @@
     render();
   }
 
+  // 페이지에 현재 영상의 트랙을 다시 요청한 뒤 상태를 갱신함
+  async function reload() {
+    if (state.platform) {
+      try {
+        await chrome.tabs.sendMessage(state.tab.id, { type: "REFRESH" });
+      } catch {
+        // 콘텐츠 스크립트 미로드 시 무시
+      }
+      setTimeout(() => {
+        if (!state.busy) refresh();
+      }, 800);
+    }
+    await refresh();
+  }
+
   // -------------------------------------------------------------------------
   // 다운로드
   // -------------------------------------------------------------------------
@@ -343,17 +358,7 @@
         setBusy(false);
       }
     });
-    $("refresh").addEventListener("click", async () => {
-      if (state.platform) {
-        try {
-          await chrome.tabs.sendMessage(state.tab.id, { type: "REFRESH" });
-        } catch {
-          // 콘텐츠 스크립트 미로드 시 무시
-        }
-        setTimeout(refresh, 800);
-      }
-      refresh();
-    });
+    $("refresh").addEventListener("click", reload);
     $("translateDownload").addEventListener("click", () => {
       const tracks = (state.native && state.native.tracks) || [];
       const base = tracks.find((x) => x.source === "primary" && x.translatable !== false) || tracks.find((x) => x.translatable !== false) || tracks[0];
@@ -364,7 +369,7 @@
     chrome.runtime.onMessage.addListener((msg) => {
       if (msg && msg.type === "STATE_CHANGED" && !state.busy) refresh();
     });
-    await refresh();
+    await reload();
   }
 
   init().catch((err) => setStatus(`${t("errPrefix")} ${err.message}`, "err")).finally(() => setBusy(false));

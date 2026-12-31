@@ -96,6 +96,7 @@ function popup({ universal = false, cancel = false, writeError = false, writeGat
     elements.set(match[1], el);
   }
   const requests = [];
+  const refreshes = [];
   const writes = [];
   const opened = [];
   let picked = 0;
@@ -118,7 +119,7 @@ function popup({ universal = false, cancel = false, writeError = false, writeGat
         return openPicker(options);
       }
     },
-    location: { search: "?tabId=7" }, URLSearchParams, Intl, AbortController, Platforms,
+    location: { search: "?tabId=7" }, URLSearchParams, Intl, AbortController, Platforms, setTimeout() {},
     FolderStore: { ...FolderStore,
       async load() { await loadGate; return storage.directory || null; },
       async save(directory) {
@@ -139,7 +140,8 @@ function popup({ universal = false, cancel = false, writeError = false, writeGat
         async get(id) { assert.equal(id, 7); return { id, url: universal ? "https://example.com/video" : "https://www.youtube.com/watch?v=test" }; },
         async sendMessage(id, message) {
           assert.equal(id, 7);
-          if (message.type === "GET_STATE") return { tracks: [track], videoInfo: { title: "제목" } };
+          if (message.type === "REFRESH") { refreshes.push(message); return { ok: true }; }
+          if (message.type === "GET_STATE") return { tracks: [track], videoInfo: { title: refreshes.length ? "제목" : "이전 영상" } };
           requests.push(message);
           return { ok: true, filename: "제목.srt", content: text };
         }
@@ -156,7 +158,7 @@ function popup({ universal = false, cancel = false, writeError = false, writeGat
     }
   });
   vm.runInContext(source("src/popup/popup.js"), context);
-  return { elements, requests, writes, opened, storage, picked: () => picked,
+  return { elements, requests, refreshes, writes, opened, storage, picked: () => picked,
     download: () => elements.get(universal ? "universalTracks" : "tracks").children[0].children[1].click() };
 }
 
@@ -358,4 +360,16 @@ test("폴더 복원이 끝난 뒤에만 저장 창의 조작을 허용", async (
   assert.equal(fixture.elements.get("chooseFolder").disabled, false);
   await fixture.download();
   assert.equal(fixture.writes.length, 1);
+});
+
+test("저장 창을 열면 자동으로 새로고침하여 이전 영상 정보를 표시하지 않음", async () => {
+  const fixture = popup();
+  await tick();
+  assert.equal(fixture.refreshes.length, 1);
+  assert.equal(fixture.elements.get("videoTitle").textContent, "제목");
+  await fixture.elements.get("refresh").click();
+  assert.equal(fixture.refreshes.length, 2);
+  const universal = popup({ universal: true });
+  await tick();
+  assert.equal(universal.refreshes.length, 0);
 });
