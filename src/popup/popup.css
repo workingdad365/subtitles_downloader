@@ -7,7 +7,11 @@
   --accent: #2563eb;
   --accent-fg: #ffffff;
   --ok: #059669;
+  --ok-bg: #d1fae5;
+  --ok-fg: #065f46;
   --err: #dc2626;
+  --err-bg: #fee2e2;
+  --err-fg: #991b1b;
   --badge: #e0e7ff;
   --badge-fg: #3730a3;
 }
@@ -20,6 +24,10 @@
     --border: #374151;
     --card: #262626;
     --accent: #3b82f6;
+    --ok-bg: #064e3b;
+    --ok-fg: #d1fae5;
+    --err-bg: #7f1d1d;
+    --err-fg: #fee2e2;
     --badge: #312e81;
     --badge-fg: #c7d2fe;
   }
@@ -250,13 +258,20 @@ body {
   font-size: 12px;
 }
 
+/* 자막 목록을 스크롤해도 결과가 보이도록 상단에 고정함 */
 .status {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
   margin: 10px 12px 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 12px;
+  border-radius: 8px;
   background: var(--card);
   border: 1px solid var(--border);
-  font-size: 12px;
+  border-left: 5px solid var(--accent);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  font-size: 14px;
+  font-weight: 600;
   word-break: break-all;
 }
 
@@ -277,11 +292,29 @@ body {
 }
 
 .status.ok {
-  color: var(--ok);
+  color: var(--ok-fg);
+  background: var(--ok-bg);
+  border-color: var(--ok);
 }
 
 .status.err {
-  color: var(--err);
+  color: var(--err-fg);
+  background: var(--err-bg);
+  border-color: var(--err);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .status.ok,
+  .status.err {
+    animation: status-pop 0.35s ease-out;
+  }
+}
+
+@keyframes status-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
 }
 
 body > :last-child {
