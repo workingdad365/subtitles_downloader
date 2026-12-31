@@ -39,6 +39,11 @@
     </section>
     <section class="section"><p id="folderName" class="hint" data-i18n="folderHint"></p><p class="hint" data-i18n="keepWindowOpen"></p></section>
 
+    <div id="status" class="status" hidden>
+      <span id="statusText" role="status"></span>
+      <button id="openFolder" class="btn" type="button" data-i18n="openFolder" data-i18n-title="openFolderHint" hidden></button>
+    </div>
+
     <section id="tracksSection" class="section">
       <h2 data-i18n="tracksTitle"></h2>
       <ul id="tracks" class="list"></ul>
@@ -60,11 +65,6 @@
       <ul id="universalTracks" class="list"></ul>
       <div id="universalEmpty" class="empty"></div>
     </section>
-
-    <div id="status" class="status" hidden>
-      <span id="statusText" role="status"></span>
-      <button id="openFolder" class="btn" type="button" data-i18n="openFolder" data-i18n-title="openFolderHint" hidden></button>
-    </div>
 
     <script src="../shared/platforms.js"></script>
     <script src="../shared/folder-store.js"></script>

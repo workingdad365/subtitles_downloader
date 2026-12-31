@@ -373,3 +373,8 @@ test("저장 창을 열면 자동으로 새로고침하여 이전 영상 정보�
   await tick();
   assert.equal(universal.refreshes.length, 0);
 });
+
+test("저장 상태 영역은 자막 트랙 위에 배치", () => {
+  const html = source("src/popup/popup.html");
+  assert.ok(html.indexOf('id="status"') < html.indexOf('id="tracksSection"'));
+});
