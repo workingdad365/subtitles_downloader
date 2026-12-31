@@ -41,11 +41,18 @@ test("일반 사이트 감지 자막도 저장 창에 텍스트를 반환", asyn
   let detected;
   let clicked;
   const windows = [];
+  const badges = [];
+  const sent = [];
+  let updated;
   const event = { addListener() {} };
   const context = vm.createContext({ URL, TextDecoder, AbortController, setTimeout, clearTimeout, console: { info() {} },
     fetch: async () => ({ ok: true, status: 200, headers: { get: () => "text/plain" }, arrayBuffer: async () => new TextEncoder().encode(text).buffer }),
     chrome: {
-      action: { onClicked: { addListener(fn) { clicked = fn; } } },
+      action: {
+        onClicked: { addListener(fn) { clicked = fn; } },
+        setBadgeBackgroundColor() {}, setBadgeTextColor() {},
+        async setBadgeText({ tabId, text: value }) { badges.push([tabId, value]); }
+      },
       windows: { create(options) { windows.push(options); } },
       runtime: {
         getURL: (url) => `chrome-extension://subtitles/${url}`,
@@ -54,7 +61,8 @@ test("일반 사이트 감지 자막도 저장 창에 텍스트를 반환", asyn
       },
       storage: { local: { get: async () => ({}), set: async () => {} } },
       permissions: { contains: async () => true, onAdded: event, onRemoved: event },
-      tabs: { get: async () => ({ id: 7, url: "https://example.com/video", title: "제목" }), onUpdated: event, onRemoved: event },
+      tabs: { get: async () => ({ id: 7, url: "https://example.com/video", title: "제목" }), onUpdated: { addListener(fn) { updated = fn; } }, onRemoved: event,
+        async sendMessage(id, message) { sent.push([id, message.type]); } },
       webRequest: { onCompleted: { addListener(fn) { detected = fn; } } }
     }
   });
@@ -67,10 +75,16 @@ test("일반 사이트 감지 자막도 저장 창에 텍스트를 반환", asyn
   await tick();
   const state = await new Promise((resolve) => listener({ type: "GET_UNIVERSAL_STATE", tabId: 7 }, {}, resolve));
   assert.equal(state.tracks.length, 1);
+  assert.deepEqual(badges.at(-1), [7, "1"]);
   const response = await new Promise((resolve) => listener({ type: "PREPARE_UNIVERSAL_SUBTITLE", tabId: 7, trackId: state.tracks[0].id, format: "srt" }, {}, resolve));
   assert.equal(response.ok, true);
   assert.equal(response.filename, "제목.srt");
   assert.match(response.content, /한글 자막/);
+  listener({ type: "STATE_CHANGED", scope: "native", trackCount: 32 }, { tab: { id: 9 } }, () => {});
+  assert.deepEqual(badges.at(-1), [9, "32"]);
+  updated(9, { url: "https://www.netflix.com/browse" }, { url: "https://www.netflix.com/browse" });
+  assert.deepEqual(badges.at(-1), [9, ""]);
+  assert.deepEqual(sent.at(-1), [9, "PAGE_CHANGED"]);
 });
 
 function directoryHandle(name = "선택한 폴더") {
@@ -465,4 +479,44 @@ test("페이지 연결이 끊기면 영상 미감지 대신 탭 새로고침을 
   await fixture.elements.get("refresh").click();
   assert.equal(fixture.elements.get("videoTitle").textContent, "제목");
   assert.equal(fixture.elements.get("tracksSection").hidden, false);
+});
+
+test("아이콘 배지는 현재 재생 페이지의 트랙만 집계", async () => {
+  const uuid = (n) => String(n).repeat(8) + "-1111-1111-1111-111111111111";
+  for (const [host, a, b, home] of [
+    ["https://www.netflix.com", ["/watch/100", "100"], ["/watch/200", "200"], "/browse"],
+    ["https://www.youtube.com", ["/watch?v=aaa", "aaa"], ["/shorts/bbb", "bbb"], "/"],
+    ["https://www.disneyplus.com", ["/ko-kr/play/" + uuid(1), uuid(1)], ["/ko-kr/play/" + uuid(2), uuid(2)], "/home"]
+  ]) {
+    let onPage;
+    let listener;
+    const counts = [];
+    const posted = [];
+    const location = { href: host + a[0] };
+    const window = { addEventListener(type, fn) { onPage = fn; }, postMessage(message) { posted.push(message.type); } };
+    const timers = [];
+    const context = vm.createContext({ window, location, document: { title: "" }, Platforms, URL, console: { info() {} },
+      setTimeout(fn) { timers.push(fn); }, clearTimeout() {},
+      chrome: { i18n: {}, runtime: { onMessage: { addListener(fn) { listener = fn; } },
+        async sendMessage(message) { if (message.type === "STATE_CHANGED") counts.push(message.trackCount); } } } });
+    vm.runInContext(source("src/content/content-script.js"), context);
+    timers.length = 0;
+    const tracks = (videoId, count) => onPage({ source: window, data: { ns: "subtitles_downloader", dir: "page", type: "TRACKS", payload: { videoId, tracks: Array(count).fill({}) } } });
+    const move = (path) => { location.href = host + path; listener({ type: "PAGE_CHANGED" }, {}, () => {}); };
+    tracks(a[1], 3);
+    assert.equal(counts.at(-1), 3);
+    move(b[0]);
+    assert.equal(counts.at(-1), 0);
+    timers.forEach((fn) => fn());
+    assert.equal(posted.includes("REQUEST_TRACKS"), host.includes("netflix"));
+    tracks(b[1], 5);
+    assert.equal(counts.at(-1), 5);
+    move(home);
+    assert.equal(counts.at(-1), 0);
+    if (!host.includes("disney")) continue;
+    tracks("/home", 4);
+    assert.equal(counts.at(-1), 0);
+    move("/play/" + uuid(3));
+    assert.equal(counts.at(-1), 4);
+  }
 });

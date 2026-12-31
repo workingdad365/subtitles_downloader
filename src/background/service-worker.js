@@ -83,6 +83,14 @@ chrome.action.onClicked.addListener((tab) => {
   });
 });
 
+// 감지된 자막 수를 해당 탭의 아이콘 배지로 표시함 (0이면 숨김)
+chrome.action.setBadgeBackgroundColor({ color: "#059669" });
+chrome.action.setBadgeTextColor({ color: "#ffffff" });
+
+function setBadge(tabId, count) {
+  chrome.action.setBadgeText({ tabId, text: count > 0 ? String(count) : "" }).catch(() => {});
+}
+
 function broadcast(message) {
   chrome.runtime.sendMessage(message).catch(() => {});
 }
@@ -298,6 +306,7 @@ async function handleDetectedRequest(details) {
   } catch (err) {
     console.info("[subtitles_downloader] universal detect failed", details.url, err);
   }
+  if (added) setBadge(details.tabId, entry.tracks.size);
   if (added) broadcast({ type: "STATE_CHANGED", scope: "universal", tabId: details.tabId });
 }
 
@@ -317,7 +326,10 @@ async function syncUniversalPermission() {
   } catch {
     universalEnabled = false;
   }
-  if (!universalEnabled) universalTabs.clear();
+  if (!universalEnabled) {
+    for (const tabId of universalTabs.keys()) setBadge(tabId, 0);
+    universalTabs.clear();
+  }
 }
 
 chrome.permissions.onAdded.addListener(syncUniversalPermission);
@@ -332,8 +344,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url) {
       universalTabs.delete(tabId);
       nativeSeen.delete(tabId);
+      setBadge(tabId, 0);
+      // SPA 이동 시 콘텐츠 스크립트가 새 주소 기준으로 다시 집계함
+      if (Platforms.detect(changeInfo.url)) chrome.tabs.sendMessage(tabId, { type: "PAGE_CHANGED" }).catch(() => {});
     }
   }
+  // 같은 주소를 다시 로드하면 브라우저가 배지를 지우므로 복원함
+  if (changeInfo.status === "complete" && universalTabs.has(tabId)) setBadge(tabId, universalTabs.get(tabId).tracks.size);
   if (changeInfo.title && tabUrlCache.has(tabId)) tabUrlCache.get(tabId).title = changeInfo.title;
 });
 
@@ -393,6 +410,9 @@ async function prepareUniversal({ tabId, trackId, format }) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== "string") return false;
   switch (msg.type) {
+    case "STATE_CHANGED":
+      if (msg.scope === "native" && sender.tab) setBadge(sender.tab.id, msg.trackCount);
+      return false;
     case "PROXY_FETCH":
       fetchText(msg.url, { method: msg.method, headers: msg.headers, body: msg.body })
         .then((r) => sendResponse({ ok: true, ...r }))

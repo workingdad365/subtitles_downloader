@@ -7,7 +7,7 @@
   const platform = Platforms.detect(location.href);
   if (!platform) return;
 
-  const state = { videoId: null, videoInfo: null, tracksByVideo: {}, latestTracks: [], fallbackTracks: [], translationLanguages: [] };
+  const state = { videoId: null, videoInfo: null, tracksByVideo: {}, latestTracks: [], latestTracksId: null, fallbackTracks: [], fallbackPageId: null, translationLanguages: [] };
   const pending = new Map();
   // Netflix: 백그라운드가 관찰한 자막 파일 요청 URL (videoId|trackKey -> url)
   const netflixObserved = new Map();
@@ -17,8 +17,33 @@
   const t = (key, subs) => chrome.i18n.getMessage(key, subs) || key;
   const log = (...args) => console.info("[subtitles_downloader]", ...args);
 
+  // 저장 창 갱신과 아이콘 배지 표시에 사용함
   function notifyPopup() {
-    chrome.runtime.sendMessage({ type: "STATE_CHANGED", scope: "native" }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "STATE_CHANGED", scope: "native", trackCount: pageTrackCount() }).catch(() => {});
+  }
+
+  // 현재 주소가 재생 페이지일 때의 영상 ID (목록/홈 화면은 null)
+  function pageVideoId() {
+    const u = new URL(location.href);
+    let m = null;
+    if (platform === "youtube") {
+      if (u.pathname === "/watch") return u.searchParams.get("v");
+      m = u.pathname.match(/^\/shorts\/([^/]+)/);
+    } else if (platform === "netflix") m = u.pathname.match(/\/watch\/(\d+)/);
+    else if (platform === "disneyplus") m = u.pathname.match(/\/(?:play|video)\/([a-f0-9-]{36})/i);
+    return m ? m[1] : null;
+  }
+
+  // 현재 재생 페이지의 트랙 수. 이전 영상의 트랙은 세지 않음
+  function pageTrackCount() {
+    const id = pageVideoId();
+    if (!id) return 0;
+    const own = state.tracksByVideo[id];
+    if (own && own.length) return own.length;
+    if (platform !== "disneyplus") return 0;
+    // Disney+는 주소가 재생 페이지로 바뀌기 직전에 트랙이 감지될 수 있음
+    if (state.latestTracks.length && String(state.latestTracksId).startsWith("/")) return state.latestTracks.length;
+    return !state.fallbackPageId || state.fallbackPageId === id ? state.fallbackTracks.length : 0;
   }
 
   window.addEventListener("message", (ev) => {
@@ -44,6 +69,7 @@
         state.videoId = p.videoId;
       }
       state.latestTracks = tracks;
+      state.latestTracksId = p.videoId || null;
       if (Array.isArray(p.translationLanguages)) state.translationLanguages = p.translationLanguages;
       notifyPopup();
     }
@@ -265,6 +291,18 @@
       sendResponse({ ok: true });
       return false;
     }
+    if (msg.type === "PAGE_CHANGED") {
+      notifyPopup();
+      const id = pageVideoId();
+      // Netflix 다음 화 자동 재생은 메타데이터 요청이 없을 수 있어 트랙을 직접 요청함
+      if (platform === "netflix" && id) {
+        setTimeout(() => {
+          if (pageVideoId() === id && !state.tracksByVideo[id]) postPage("REQUEST_TRACKS", {});
+        }, 1500);
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
     if (msg.type === "NETFLIX_SUBTITLE_REQUEST") {
       if (platform === "netflix" && msg.url) {
         requestPage("NETFLIX_ACTIVE_TRACK", {}, 2000).then((r) => {
@@ -281,6 +319,7 @@
       if (msg.platform === platform && Array.isArray(msg.tracks)) {
         log("fallback tracks from background", msg.tracks.length, msg.manifestUrl);
         state.fallbackTracks = msg.tracks;
+        state.fallbackPageId = pageVideoId();
         notifyPopup();
       }
       sendResponse({ ok: true });
